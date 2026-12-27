@@ -47,6 +47,7 @@ add_library(k64core STATIC
   src/media/prg.cpp
   src/media/disk.cpp
   src/media/tap.cpp
+  src/media/region.cpp
 )
 target_include_directories(k64core PUBLIC src/core src/media src/drive)
 # No fused multiply-add: floating-point state (the audio output network) must come out the

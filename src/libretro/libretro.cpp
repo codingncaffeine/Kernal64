@@ -1,6 +1,7 @@
 // libretro entry points.
 #include "../core/c64.h"
 #include "../core/roms.h"
+#include "../media/region.h"
 #include "../drive/hdprep.h"
 #include "libretro.h"
 #include "keys.h"
@@ -414,6 +415,7 @@ std::string contentName;
 // The name whose region tag picks the machine: the content's own or, for a disk list whose name does
 // not say NTSC, its first disk's.
 std::string contentRegionName;
+bool contentNeedsNtsc = false;   // the image itself is known to need an NTSC machine
 
 bool readWhole(const std::string& path, std::vector<uint8_t>& bytes);
 bool writeWhole(const std::string& path, const std::vector<uint8_t>& data);
@@ -560,7 +562,8 @@ void applyHardDrive(const char* sysDir) {
 }
 
 // "Automatic": NTSC when the file name says so ("NTSC", or a region tag of an NTSC country
-// alone: "(USA)", "(Japan)"), else PAL, the machine most C64 software was made on.
+// alone: "(USA)", "(Japan)") or the image is on the list of those that need it (media/region.h), else
+// PAL, the machine most C64 software was made on.
 bool nameSaysNtsc(const std::string& path) {
     std::string n = path.substr(path.find_last_of("/\\") == std::string::npos ? 0 : path.find_last_of("/\\") + 1);
     for (char& c : n) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -572,7 +575,7 @@ k64::VicModel modelForName(const std::string& path) {
 
 k64::VicModel modelFromOptions() {
     retro_variable var{"kernal64_model", nullptr};
-    k64::VicModel m = modelForName(contentRegionName);
+    k64::VicModel m = contentNeedsNtsc ? k64::VicModel::Mos6567R8 : modelForName(contentRegionName);
     if (envCb && envCb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value) k64::vicModelFromName(var.value, m);
     return m;
 }
@@ -1115,6 +1118,13 @@ RETRO_API bool retro_load_game(const retro_game_info* info) {
         const std::vector<std::string> list = readM3u(contentName);
         if (!list.empty()) contentRegionName = list.front();
     }
+    contentNeedsNtsc = false;
+    if (contentRegionName == contentName && info && info->data) {
+        contentNeedsNtsc = k64::imageNeedsNtsc(static_cast<const uint8_t*>(info->data), info->size);
+    } else if (!contentRegionName.empty()) {
+        std::vector<uint8_t> image;
+        if (readWhole(contentRegionName, image)) contentNeedsNtsc = k64::imageNeedsNtsc(image.data(), image.size());
+    }
     audioDue = 0.0;
     audioSent = 0;
     autoFactor = 0;
@@ -1357,7 +1367,10 @@ RETRO_API bool retro_unserialize(const void* data, size_t size) {
     const uint32_t inDrive = static_cast<uint32_t>(tail[0] | tail[1] << 8 | tail[2] << 16 | static_cast<uint32_t>(tail[3]) << 24);
     const std::string diskFile = tailPath(tail, kPathsAt), tapeFile = tailPath(tail, kPathsAt + kPathField);
     if (inDrive != kNoDisk && inDrive >= slots.size() && diskFile.empty()) return false;   // a state of other content
-    if (!machine->stateFits(in, machine->stateSize())) return false;   // refused before anything changes
+    if (!machine->stateFits(in, machine->stateSize())) {   // refused before anything changes
+        if (machine->stateFromOtherModel(in)) notify("Kernal64: this state was saved with another video chip (NTSC or PAL). Choose that chip to load it");
+        return false;
+    }
     // A disk this core does not list (put in while playing in the session that saved the state): back
     // in the list at its place, from its file.
     if (inDrive != kNoDisk && inDrive >= slots.size()) {

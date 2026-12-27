@@ -622,6 +622,13 @@ bool C64::stateFits(const uint8_t* in, size_t size) const {
            vs.dmli <= 40 && vs.xscrollPipe <= 7 && cart_.stateFits(cs);
 }
 
+bool C64::stateFromOtherModel(const uint8_t* in) const {
+    uint32_t magic = 0, version = 0;
+    std::memcpy(&magic, in, 4);
+    std::memcpy(&version, in + 4, 4);
+    return magic == kStateMagic && version == kStateVersion && in[8] != static_cast<uint8_t>(timing_->model);
+}
+
 bool C64::loadState(const uint8_t* in, size_t size) {
     if (!stateFits(in, size)) return false;
     auto get = [&in](void* p, size_t n) { std::memcpy(p, in, n); in += n; };

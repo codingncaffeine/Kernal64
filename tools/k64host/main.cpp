@@ -35,6 +35,9 @@
 // an analog axis (lx ly rx ry), the mouse (mx my = movement per frame, mleft mright) or the
 // light gun (gx gy = position -32767..32767, gtrigger, goffscreen), or key:N = keyboard key RETROK N.
 // --dump-frames DIR writes every frame of the first run as DIR/NNNNN.ppm (for making a video).
+// --dump-at FRAME FILE.ppm writes that frame (may be given several times).
+// --watch N prints a line every N frames: "watch FRAME HASH COLORS SHARE TEXT" = the picture's hash, how many
+// colors it has, the share of the most common one in %, and what the text screen says (ready, error, loading or -).
 // --expect-ram ADDR VALUE (hex address, decimal value): RAM at the end must hold VALUE.
 // --expect-led N: the core's LED 0 must have been switched on at least N times.
 // Files: the host offers a VFS (version 1, plain files underneath) as RetroArch does and
@@ -420,6 +423,8 @@ int main(int argc, char** argv) {
     bool expectSilence = false, expectLevel = false, expectLoadFailure = false;
     unsigned expectLed = 0;
     std::string dumpFrames;
+    std::vector<std::pair<unsigned, std::string>> dumpAt;
+    unsigned watch = 0;
     std::vector<std::pair<unsigned, unsigned>> expectRam;
     bool expectVfs = false;
     double levelMin = 0.0, levelMax = 0.0;
@@ -458,6 +463,8 @@ int main(int argc, char** argv) {
         else if (a == "--options-version") optionsVersion = static_cast<unsigned>(std::stoul(next()));
         else if (a == "--no-vfs") offerVfs = false;
         else if (a == "--dump-frames") dumpFrames = next();
+        else if (a == "--dump-at") { const unsigned at = static_cast<unsigned>(std::stoul(next())); dumpAt.emplace_back(at, next()); }
+        else if (a == "--watch") watch = static_cast<unsigned>(std::stoul(next()));
         else if (a == "--expect-ram") {
             const unsigned addr = static_cast<unsigned>(std::stoul(next(), nullptr, 16));
             expectRam.emplace_back(addr & 0xFFFF, static_cast<unsigned>(std::stoul(next())));
@@ -611,6 +618,30 @@ int main(int argc, char** argv) {
             char name[32];
             std::snprintf(name, sizeof name, "/%05u.ppm", f);
             if (!writePpm((dumpFrames + name).c_str())) fail("could not write a frame to %s", dumpFrames.c_str());
+        }
+        for (const auto& [at, file] : dumpAt)
+            if (at == f && !writePpm(file.c_str())) fail("could not write %s", file.c_str());
+        if (watch && (f + 1) % watch == 0) {
+            std::map<uint32_t, size_t> colors;
+            for (uint32_t px : lastFrame.pixels) ++colors[px & 0xFFFFFF];
+            size_t most = 0;
+            for (const auto& [color, n] : colors) most = std::max(most, n);
+            const char* says = "-";
+            const auto* ram = static_cast<const uint8_t*>(c.retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM));
+            if (ram && c.retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM) == 65536) {
+                std::string text;
+                for (int i = 0; i < 1000; ++i) {
+                    const uint8_t sc = ram[0x0400 + i] & 0x7F;
+                    text += sc < 0x20 ? static_cast<char>(sc + 0x40) : sc < 0x40 ? static_cast<char>(sc) : '?';
+                }
+                const size_t ready = text.rfind("READY."), loading = text.rfind("LOADING");
+                if (text.find(" ERROR") != std::string::npos) says = "error";
+                else if (loading != std::string::npos && (ready == std::string::npos || loading > ready)) says = "loading";
+                else if (ready != std::string::npos) says = "ready";
+            }
+            std::printf("watch %u %016llx %zu %.1f %s\n", f + 1,
+                        static_cast<unsigned long long>(fnv1a(lastFrame.pixels.data(), lastFrame.pixels.size() * 4)), colors.size(),
+                        lastFrame.pixels.empty() ? 0.0 : 100.0 * static_cast<double>(most) / static_cast<double>(lastFrame.pixels.size()), says);
         }
         if (f == 0) audioFramesFirst = audioFrames;
         hashes.push_back(fnv1a(lastFrame.pixels.data(), lastFrame.pixels.size() * 4));
