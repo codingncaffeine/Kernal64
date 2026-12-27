@@ -36,6 +36,17 @@ python3 -I "$ROOT/tools/mkcrt.py" -o "$OUT/unknown-type.crt" --type 999 "$ROOT/s
 head -c $(( $(stat -c %s "$CRT") - 100 )) "$CRT" >"$OUT/cut.crt"
 printf 'C64 CARTRIDGE   ' >"$OUT/header-only.crt"
 : >"$OUT/empty.prg"
+# Archives have no place in the core: each signature, with enough bytes after it to be a program.
+printf 'PK\003\004%0200d' 0 >"$OUT/archive.zip"
+printf '7z\274\257\047\034%0200d' 0 >"$OUT/archive.7z"
+printf 'Rar!\032\007%0200d' 0 >"$OUT/archive.rar"
+printf '\037\213\010%0200d' 0 >"$OUT/archive.gz"
+# A disk list with no region in its name takes it from its first disk; one that has it keeps it.
+mkdir -p "$OUT/lists"
+for n in "disk (USA)" "disk (Europe)"; do python3 -I "$ROOT/tools/mkd64.py" "$OUT/lists/$n.d64" "A=$OUT/a.prg"; done
+echo "disk (USA).d64" >"$OUT/lists/plain-usa.m3u"
+echo "disk (Europe).d64" >"$OUT/lists/plain-europe.m3u"
+echo "disk (Europe).d64" >"$OUT/lists/named (USA).m3u"
 
 . "$ROOT/tools/sidebyside.sh"
 CORE="$BIN/kernal64_libretro.so"
@@ -54,6 +65,13 @@ core() {
     got=$?
     [ "$got" = 0 ] || got=1
     if [ "$got" = "$want" ]; then echo "ok   core: $label"; else echo "FAIL core: $label"; grep -m3 'FAIL' "$log"; fi
+}
+
+# region WANT FILE: the machine the core picks for FILE by itself (NTSC or PAL).
+region() {
+    local log="$OUT/region-$(printf '%s' "$2" | tr -c 'A-Za-z0-9.-' '_').log"
+    "$BIN/k64host" "$CORE" --system "$ROOT/gitignore/bios" --content "$OUT/lists/$2" --frames 10 >"$log" 2>&1
+    if grep -q "machine .*($1)" "$log"; then echo "ok   region: $2 is $1"; else echo "FAIL region: $2 is not $1"; fi
 }
 
 # The machine: each form of the program runs and reports 0; the reversed container 7.
@@ -87,7 +105,11 @@ sbs_start core 0 "freezer cartridge, state between two freezes" --content "$FRZ"
 sbs_start core 0 "cartridge with RAM, state" --content "$ROOT/scratch/carts/t53-b4.crt" --frames 20 --check --expect-screen "CART PASS"
 # Without content the same checks must fail: the texts come from the content.
 sbs_start core 1 "no program, no text" --frames 300 --expect-screen "PRG PASS"
-for f in unknown-type.crt cut.crt header-only.crt empty.prg; do
+for f in unknown-type.crt cut.crt header-only.crt empty.prg archive.zip archive.7z archive.rar archive.gz; do
     sbs_start core 0 "$f refused" --content "$OUT/$f" --frames 10 --expect-load-failure
 done
+sbs_start region NTSC "plain-usa.m3u"
+sbs_start region PAL "plain-europe.m3u"
+sbs_start region NTSC "named (USA).m3u"
+sbs_start region PAL "disk (Europe).d64"
 sbs_finish

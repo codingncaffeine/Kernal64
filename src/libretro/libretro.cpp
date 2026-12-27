@@ -411,6 +411,9 @@ void applyInput() {
 
 // The content's file name, for the automatic model.
 std::string contentName;
+// The name whose region tag picks the machine: the content's own or, for a disk list whose name does
+// not say NTSC, its first disk's.
+std::string contentRegionName;
 
 bool readWhole(const std::string& path, std::vector<uint8_t>& bytes);
 bool writeWhole(const std::string& path, const std::vector<uint8_t>& data);
@@ -558,16 +561,18 @@ void applyHardDrive(const char* sysDir) {
 
 // "Automatic": NTSC when the file name says so ("NTSC", or a region tag of an NTSC country
 // alone: "(USA)", "(Japan)"), else PAL, the machine most C64 software was made on.
-k64::VicModel modelForName(const std::string& path) {
+bool nameSaysNtsc(const std::string& path) {
     std::string n = path.substr(path.find_last_of("/\\") == std::string::npos ? 0 : path.find_last_of("/\\") + 1);
     for (char& c : n) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    const bool ntsc = n.find("ntsc") != std::string::npos || n.find("(usa)") != std::string::npos || n.find("(japan)") != std::string::npos;
-    return ntsc ? k64::VicModel::Mos6567R8 : k64::VicModel::Mos6569;
+    return n.find("ntsc") != std::string::npos || n.find("(usa)") != std::string::npos || n.find("(japan)") != std::string::npos;
+}
+k64::VicModel modelForName(const std::string& path) {
+    return nameSaysNtsc(path) ? k64::VicModel::Mos6567R8 : k64::VicModel::Mos6569;
 }
 
 k64::VicModel modelFromOptions() {
     retro_variable var{"kernal64_model", nullptr};
-    k64::VicModel m = modelForName(contentName);
+    k64::VicModel m = modelForName(contentRegionName);
     if (envCb && envCb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value) k64::vicModelFromName(var.value, m);
     return m;
 }
@@ -1105,6 +1110,11 @@ RETRO_API bool retro_load_game(const retro_game_info* info) {
         return false;
     }
     contentName = info && info->path ? info->path : "";
+    contentRegionName = contentName;
+    if (hasExtension(contentName.c_str(), ".m3u") && !nameSaysNtsc(contentName)) {
+        const std::vector<std::string> list = readM3u(contentName);
+        if (!list.empty()) contentRegionName = list.front();
+    }
     audioDue = 0.0;
     audioSent = 0;
     autoFactor = 0;

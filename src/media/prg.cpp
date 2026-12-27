@@ -52,10 +52,21 @@ bool container(const uint8_t* data, size_t size, ProgramFile& out, std::string& 
     return false;
 }
 
+bool isArchive(const uint8_t* data, size_t size) {
+    auto starts = [&](const char* magic, size_t n) { return size >= n && std::memcmp(data, magic, n) == 0; };
+    return starts("PK\x03\x04", 4) || starts("7z\xBC\xAF\x27\x1C", 6) || starts("Rar!\x1A\x07", 6) || starts("\x1F\x8B\x08", 3);
+}
+
 } // namespace
 
 bool parseProgram(const uint8_t* data, size_t size, ProgramFile& out, std::string& error) {
     out = ProgramFile{};
+    // A program file has no signature of its own, so an archive would pass for one (a ZIP "loads" at
+    // $4B50) and leave the machine at READY. Archives are refused by their signatures.
+    if (isArchive(data, size)) {
+        error = "this is an archive (ZIP, 7z, RAR or gzip): extract the disk, tape or program inside it first";
+        return false;
+    }
     // M2: "C64File", a zero, 16 bytes of name, a zero, a record size; then the program file.
     if (size >= 26 && std::memcmp(data, "C64File", 8) == 0) {
         if (!plain(data + 26, size - 26, out, error)) return false;
