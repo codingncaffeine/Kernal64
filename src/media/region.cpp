@@ -11,13 +11,16 @@ namespace {
 constexpr uint64_t kNeedsNtsc[] = {
 #include "region_ntsc.inc"
 };
+constexpr uint64_t kNeedsPal[] = {
+#include "region_pal.inc"
+};
 
-constexpr bool ascending() {
-    for (size_t i = 1; i < std::size(kNeedsNtsc); ++i)
-        if (kNeedsNtsc[i - 1] >= kNeedsNtsc[i]) return false;
+template <size_t N> constexpr bool ascending(const uint64_t (&list)[N]) {
+    for (size_t i = 1; i < N; ++i)
+        if (list[i - 1] >= list[i]) return false;
     return true;
 }
-static_assert(ascending(), "the search needs the list in ascending order");
+static_assert(ascending(kNeedsNtsc) && ascending(kNeedsPal), "the search needs the lists in ascending order");
 
 } // namespace
 
@@ -29,6 +32,10 @@ uint64_t imageHash(const uint8_t* data, size_t size) {
 
 bool imageNeedsNtsc(const uint8_t* data, size_t size) {
     return std::binary_search(std::begin(kNeedsNtsc), std::end(kNeedsNtsc), imageHash(data, size));
+}
+
+bool imageNeedsPal(const uint8_t* data, size_t size) {
+    return std::binary_search(std::begin(kNeedsPal), std::end(kNeedsPal), imageHash(data, size));
 }
 
 } // namespace k64

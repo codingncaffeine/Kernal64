@@ -43,7 +43,7 @@ printf 'Rar!\032\007%0200d' 0 >"$OUT/archive.rar"
 printf '\037\213\010%0200d' 0 >"$OUT/archive.gz"
 # A disk list with no region in its name takes it from its first disk; one that has it keeps it.
 mkdir -p "$OUT/lists"
-for n in "disk (USA)" "disk (Europe)"; do python3 -I "$ROOT/tools/mkd64.py" "$OUT/lists/$n.d64" "A=$OUT/a.prg"; done
+for n in "disk (USA)" "disk (Europe)" "disk (USA, Europe)" "disk (Europe, Japan) (Alt 1)" "disk (Germany, Europe) (Not USA)"; do python3 -I "$ROOT/tools/mkd64.py" "$OUT/lists/$n.d64" "A=$OUT/a.prg"; done
 echo "disk (USA).d64" >"$OUT/lists/plain-usa.m3u"
 echo "disk (Europe).d64" >"$OUT/lists/plain-europe.m3u"
 echo "disk (Europe).d64" >"$OUT/lists/named (USA).m3u"
@@ -112,4 +112,7 @@ sbs_start region NTSC "plain-usa.m3u"
 sbs_start region PAL "plain-europe.m3u"
 sbs_start region NTSC "named (USA).m3u"
 sbs_start region PAL "disk (Europe).d64"
+sbs_start region NTSC "disk (USA, Europe).d64"
+sbs_start region NTSC "disk (Europe, Japan) (Alt 1).d64"
+sbs_start region PAL "disk (Germany, Europe) (Not USA).d64"
 sbs_finish

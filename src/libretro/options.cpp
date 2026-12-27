@@ -45,8 +45,8 @@ std::vector<Def>& defs() {
     static std::vector<Def> d;
     if (!d.empty()) return d;
     d.push_back({"kernal64_model", "Video chip", "The VIC-II, and with it the video standard and the machine's clock. "
-                 "Automatic: NTSC when the content's file name says NTSC or USA, or when the disk is known to need "
-                 "it; otherwise PAL. A change restarts the machine.",
+                 "Automatic: NTSC when the content's file name says NTSC, USA or Japan, also beside other regions; "
+                 "otherwise PAL. Disks known to need one of the two get it. A change restarts the machine.",
                  "machine",
                  {{"auto", "Automatic"}, {"pal", "PAL 6569"}, {"pal-new", "PAL 8565 (C64C)"}, {"pal-old", "PAL 6569R1 (first revision)"},
                   {"ntsc", "NTSC 6567R8"}, {"ntsc-new", "NTSC 8562 (C64C)"}, {"ntsc-old", "NTSC 6567R56A (first revision)"}},

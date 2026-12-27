@@ -1,5 +1,5 @@
 #pragma once
-// Which disk images need an NTSC machine although their names do not say so.
+// Which disk images need one video standard although their names do not say so.
 
 #include <cstddef>
 #include <cstdint>
@@ -11,5 +11,8 @@ uint64_t imageHash(const uint8_t* data, size_t size);
 
 // True when the image starts on an NTSC machine and not on a PAL one.
 bool imageNeedsNtsc(const uint8_t* data, size_t size);
+
+// True when the image starts on a PAL machine and not on an NTSC one.
+bool imageNeedsPal(const uint8_t* data, size_t size);
 
 } // namespace k64

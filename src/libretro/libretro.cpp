@@ -415,7 +415,7 @@ std::string contentName;
 // The name whose region tag picks the machine: the content's own or, for a disk list whose name does
 // not say NTSC, its first disk's.
 std::string contentRegionName;
-bool contentNeedsNtsc = false;   // the image itself is known to need an NTSC machine
+bool contentNeedsNtsc = false, contentNeedsPal = false;   // the image itself is known to need that standard
 
 bool readWhole(const std::string& path, std::vector<uint8_t>& bytes);
 bool writeWhole(const std::string& path, const std::vector<uint8_t>& data);
@@ -561,13 +561,25 @@ void applyHardDrive(const char* sysDir) {
     log(RETRO_LOG_INFO, "CMD HD: boot ROM from %s, disk %s (%u blocks)", from.c_str(), path.c_str(), hdFile->blocks());
 }
 
-// "Automatic": NTSC when the file name says so ("NTSC", or a region tag of an NTSC country
-// alone: "(USA)", "(Japan)") or the image is on the list of those that need it (media/region.h), else
-// PAL, the machine most C64 software was made on.
+// "Automatic": first the lists of images known to need one standard (media/region.h). Then NTSC when the
+// file name says "NTSC" or has a region tag with an NTSC country in it, also beside others: "(USA)",
+// "(Japan)", "(USA, Europe)". Else PAL, the machine most C64 software was made on.
 bool nameSaysNtsc(const std::string& path) {
     std::string n = path.substr(path.find_last_of("/\\") == std::string::npos ? 0 : path.find_last_of("/\\") + 1);
     for (char& c : n) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return n.find("ntsc") != std::string::npos || n.find("(usa)") != std::string::npos || n.find("(japan)") != std::string::npos;
+    if (n.find("ntsc") != std::string::npos) return true;
+    for (size_t open = n.find('('); open != std::string::npos; open = n.find('(', open + 1)) {
+        const size_t close = n.find(')', open);
+        if (close == std::string::npos) break;
+        for (size_t at = open + 1; at < close;) {
+            const size_t end = std::min(n.find(',', at), close);
+            const size_t from = std::min(n.find_first_not_of(' ', at), end);
+            const std::string country = n.substr(from, end - from);
+            if (country == "usa" || country == "japan") return true;
+            at = end + 1;
+        }
+    }
+    return false;
 }
 k64::VicModel modelForName(const std::string& path) {
     return nameSaysNtsc(path) ? k64::VicModel::Mos6567R8 : k64::VicModel::Mos6569;
@@ -575,7 +587,9 @@ k64::VicModel modelForName(const std::string& path) {
 
 k64::VicModel modelFromOptions() {
     retro_variable var{"kernal64_model", nullptr};
-    k64::VicModel m = contentNeedsNtsc ? k64::VicModel::Mos6567R8 : modelForName(contentRegionName);
+    k64::VicModel m = contentNeedsPal    ? k64::VicModel::Mos6569
+                      : contentNeedsNtsc ? k64::VicModel::Mos6567R8
+                                         : modelForName(contentRegionName);
     if (envCb && envCb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value) k64::vicModelFromName(var.value, m);
     return m;
 }
@@ -1114,16 +1128,23 @@ RETRO_API bool retro_load_game(const retro_game_info* info) {
     }
     contentName = info && info->path ? info->path : "";
     contentRegionName = contentName;
-    if (hasExtension(contentName.c_str(), ".m3u") && !nameSaysNtsc(contentName)) {
+    std::string firstImage = contentName;
+    if (hasExtension(contentName.c_str(), ".m3u")) {
         const std::vector<std::string> list = readM3u(contentName);
-        if (!list.empty()) contentRegionName = list.front();
+        if (!list.empty()) firstImage = list.front();
+        if (!nameSaysNtsc(contentName)) contentRegionName = firstImage;
     }
-    contentNeedsNtsc = false;
-    if (contentRegionName == contentName && info && info->data) {
-        contentNeedsNtsc = k64::imageNeedsNtsc(static_cast<const uint8_t*>(info->data), info->size);
-    } else if (!contentRegionName.empty()) {
-        std::vector<uint8_t> image;
-        if (readWhole(contentRegionName, image)) contentNeedsNtsc = k64::imageNeedsNtsc(image.data(), image.size());
+    contentNeedsNtsc = contentNeedsPal = false;
+    std::vector<uint8_t> image;
+    if (firstImage == contentName && info && info->data) {
+        const auto* data = static_cast<const uint8_t*>(info->data);
+        image.assign(data, data + info->size);
+    } else if (!firstImage.empty()) {
+        readWhole(firstImage, image);
+    }
+    if (!image.empty()) {
+        contentNeedsNtsc = k64::imageNeedsNtsc(image.data(), image.size());
+        contentNeedsPal = k64::imageNeedsPal(image.data(), image.size());
     }
     audioDue = 0.0;
     audioSent = 0;

@@ -238,8 +238,10 @@ sbs_start core 0 "drive 8 off: a disk is refused" --content "$OUT/blank.d64" --f
 sbs_start core 0 "drive 8 on: the disk loads" --content "$OUT/blank.d64" --frames 10 --option kernal64_drive8=on
 cp "$OUT/sdrirq.prg" "$OUT/probe (NTSC).prg"
 cp "$OUT/sdrirq.prg" "$OUT/probe (USA, Europe).prg"
+cp "$OUT/sdrirq.prg" "$OUT/probe (Europe).prg"
 sbs_start core 0 "automatic model: NTSC in the name" --content "$OUT/probe (NTSC).prg" --frames 300 --expect-ram 02a6 0
-sbs_start core 0 "automatic model: PAL otherwise" --content "$OUT/probe (USA, Europe).prg" --frames 300 --expect-ram 02a6 1
+sbs_start core 0 "automatic model: NTSC with USA beside another region" --content "$OUT/probe (USA, Europe).prg" --frames 300 --expect-ram 02a6 0
+sbs_start core 0 "automatic model: PAL otherwise" --content "$OUT/probe (Europe).prg" --frames 300 --expect-ram 02a6 1
 sbs_start core 0 "automatic model: the option wins" --content "$OUT/probe (NTSC).prg" --frames 300 --option kernal64_model=pal --expect-ram 02a6 1
 
 # Options in each version a frontend may speak (v2 with categories, v1, plain variables).
