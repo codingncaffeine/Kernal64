@@ -114,6 +114,10 @@ public:
     // about -1 .. 1; whatever a frame produced is read after it.
     void setAudioRate(double sampleRate);
     size_t audioAvailable() const { return resampler_.available(); }
+    // Quiet: no sound is made, which is more than half the work of a cycle. For frames whose sound
+    // nobody hears; what programs can read of the SID goes on as always.
+    void setQuiet(bool quiet) { quiet_ = quiet; }
+    void setDrawn(bool drawn) { vic_.setDrawn(drawn); }   // (vic2.h)
     size_t readAudio(float* dst, size_t max) { return resampler_.read(dst, max); }
 
     void runFrame();    // one video frame of cycles, ending where vertical blanking starts
@@ -269,6 +273,7 @@ private:
     BoardFilter boardFilter_;
     Resampler resampler_;   // not part of a save state: it carries on across a load
     double audioRate_ = 0.0;
+    bool quiet_ = false;
 };
 
 } // namespace k64

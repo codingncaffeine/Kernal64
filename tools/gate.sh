@@ -72,9 +72,9 @@ fi
 CORE="$BUILD/kernal64_libretro.so"
 [ -f "$CORE" ] || { echo "GATE: no core, stopping"; exit 1; }
 # Besides the libretro API only the documented extensions for frontends (libretro.cpp, end):
-# the CMD HD maker and its requirements query.
+# the CMD HD maker, its requirements query and skipping a load.
 extra="$(nm -D --defined-only "$CORE" | awk '{print $3}' | grep -v '^retro_' |
-         grep -vx -e kernal64_make_hard_drive -e kernal64_hard_drive_requirements || true)"
+         grep -vx -e kernal64_make_hard_drive -e kernal64_hard_drive_requirements -e kernal64_skip_loading || true)"
 [ -z "$extra" ] || bad "core exports non-libretro symbols: $(echo "$extra" | head -3 | tr '\n' ' ')"
 
 # The machine needs the user's system ROMs (never in the repository): the gitignore folder.

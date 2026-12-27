@@ -485,7 +485,7 @@ void C64::tick() {
     cpu_.tick();
     if (s_.potAny) updatePots();
     sid_.clock();
-    if (audioRate_ > 0.0) resampler_.push(static_cast<float>(boardFilter_.clock(sid_.clockAudio())));
+    if (audioRate_ > 0.0 && !quiet_) resampler_.push(static_cast<float>(boardFilter_.clock(sid_.clockAudio())));
     cia1_.clock();
     cia2_.clock();
     if (cart_.clocked()) cart_.clock();

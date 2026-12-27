@@ -36,6 +36,7 @@
 // light gun (gx gy = position -32767..32767, gtrigger, goffscreen), or key:N = keyboard key RETROK N.
 // --dump-frames DIR writes every frame of the first run as DIR/NNNNN.ppm (for making a video).
 // --dump-at FRAME FILE.ppm writes that frame (may be given several times).
+// --skip-at FRAME asks the core to skip the loading (its kernal64_skip_loading) before that frame.
 // --watch N prints a line every N frames: "watch FRAME HASH COLORS SHARE TEXT" = the picture's hash, how many
 // colors it has, the share of the most common one in %, and what the text screen says (ready, error, loading or -).
 // --expect-ram ADDR VALUE (hex address, decimal value): RAM at the end must hold VALUE.
@@ -425,6 +426,7 @@ int main(int argc, char** argv) {
     std::string dumpFrames;
     std::vector<std::pair<unsigned, std::string>> dumpAt;
     unsigned watch = 0;
+    int skipAt = -1;
     std::vector<std::pair<unsigned, unsigned>> expectRam;
     bool expectVfs = false;
     double levelMin = 0.0, levelMax = 0.0;
@@ -464,6 +466,7 @@ int main(int argc, char** argv) {
         else if (a == "--no-vfs") offerVfs = false;
         else if (a == "--dump-frames") dumpFrames = next();
         else if (a == "--dump-at") { const unsigned at = static_cast<unsigned>(std::stoul(next())); dumpAt.emplace_back(at, next()); }
+        else if (a == "--skip-at") skipAt = std::stoi(next());
         else if (a == "--watch") watch = static_cast<unsigned>(std::stoul(next()));
         else if (a == "--expect-ram") {
             const unsigned addr = static_cast<unsigned>(std::stoul(next(), nullptr, 16));
@@ -612,6 +615,11 @@ int main(int argc, char** argv) {
                 done = diskControl->set_eject_state(true) && diskControl->set_image_index(before) && diskControl->set_eject_state(false);
             std::printf("disk control: inserted %s at frame %u (%s, %u image(s))%s\n", file.c_str(), f,
                         after > before ? "a disk" : "taken as a tape", after, done ? "" : " FAILED");
+        }
+        if (skipAt >= 0 && f == static_cast<unsigned>(skipAt)) {
+            int (*skipLoading)(void) = nullptr;
+            if (!load(c.handle, "kernal64_skip_loading", skipLoading)) fail("the core cannot skip loading");
+            else std::printf("skip loading at frame %u: %d\n", f, skipLoading());
         }
         c.retro_run();
         if (!dumpFrames.empty()) {

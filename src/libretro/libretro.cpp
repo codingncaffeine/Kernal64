@@ -164,7 +164,7 @@ int joystickPort() {
     return 2;
 }
 
-void notify(const std::string& line);
+void notify(const std::string& line, unsigned frames = 600);
 
 // ---- the players' controllers ----------------------------------------------------------
 //
@@ -210,6 +210,49 @@ uint64_t audioSent = 0;    // samples handed over
 bool loadingNow() {
     if (machine->tapeMoving() || machine->kernalTapePause()) return true;
     return machine->driveAttached() && machine->drive().motor() && !machine->sid().audible();
+}
+// Skipping one load on request (kernal64_skip_loading, at the end of this file): while the tape or the
+// 1541's motor runs, with or without music, the machine runs as fast as this computer can, muted. It
+// ends when neither has run for two seconds of the machine's time, or when the player presses
+// something, so no part of a game can be played at that speed. Not part of the save state.
+bool skipLoading = false;
+bool skipSawLoading = false;   // something has loaded since it was asked for
+bool skipInputWas = true;      // something was held down at the last frame (what is held at the start doesn't end it)
+int skipIdleFrames = 0;
+constexpr double kSkipSeconds = 0.05;   // real time spent per frame shown: the picture still moves
+constexpr unsigned kSkipMessageFrames = 120;
+bool mediumMoving() {
+    return machine->tapeMoving() || machine->kernalTapePause() || (machine->driveAttached() && machine->drive().motor());
+}
+bool anyInputHeld() {
+    if (!inputStateCb) return false;
+    for (unsigned key = 1; key < RETROK_LAST; ++key)
+        if (inputStateCb(0, RETRO_DEVICE_KEYBOARD, 0, key)) return true;
+    for (unsigned player = 0; player < 2; ++player)
+        for (unsigned id = 0; id < 16; ++id)
+            if (inputStateCb(player, RETRO_DEVICE_JOYPAD, 0, id)) return true;
+    return false;
+}
+// Once per frame shown, before the machine runs: whether this one skips.
+bool skipThisFrame() {
+    if (!skipLoading) return false;
+    const bool held = anyInputHeld(), pressed = held && !skipInputWas;
+    skipInputWas = held;
+    if (pressed) {
+        skipLoading = false;
+        notify("Back to normal speed", kSkipMessageFrames);
+        return false;
+    }
+    if (mediumMoving()) {
+        skipSawLoading = true;
+        skipIdleFrames = 0;
+        return true;
+    }
+    if (++skipIdleFrames > static_cast<int>(2 * machine->timing().framesPerSecond())) {
+        skipLoading = false;
+        notify(skipSawLoading ? "Loading finished" : "Nothing is loading right now", kSkipMessageFrames);
+    }
+    return false;
 }
 
 void readPadOptions() {
@@ -669,10 +712,10 @@ Crop cropFromOptions() {
     return {x0 - mx, y0 - my, 320 + 2 * mx, 200 + 2 * my};
 }
 
-void notify(const std::string& line) {
+void notify(const std::string& line, unsigned frames) {
     static std::string text;
     text = line;
-    retro_message msg{text.c_str(), 600};
+    retro_message msg{text.c_str(), frames};
     envCb(RETRO_ENVIRONMENT_SET_MESSAGE, &msg);
 }
 
@@ -1151,6 +1194,7 @@ RETRO_API bool retro_load_game(const retro_game_info* info) {
     autoFactor = 0;
     autoFrames = 0;
     autoSeconds = 0.0;
+    skipLoading = false;
     machine = std::make_unique<k64::C64>(modelFromOptions());
     // The memory map for achievements and cheats: the 64 KB of RAM at its own addresses.
     static retro_memory_descriptor ramDesc{};
@@ -1257,25 +1301,36 @@ RETRO_API void retro_run(void) {
     // to kFastFactor frames of the machine. A fixed
     // factor decided from the machine's own state, so rewind, run-ahead and netplay stay exact.
     bool fast = false;
+    const bool skip = skipThisFrame();
     if (machine->hasSystemRoms()) {
         const auto start = std::chrono::steady_clock::now();
+        machine->setQuiet(skip);
         machine->runFrame();
-        if (fastLoading == FastLoading::Auto && !autoFactor) {
+        fast = skip;
+        // Not the first frame: it also builds the SID's tables, which takes as long as a hundred others.
+        if (fastLoading == FastLoading::Auto && !autoFactor && machine->frame() > 1) {
             autoSeconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
             if (++autoFrames >= kAutoFrames) {
-                // Four frames of the machine within 85 % of a frame's time: 4x, else 2x.
+                // Four frames of the machine within 85 % of a frame's time: 4x, else 2x. The three extra ones
+                // make no sound and take about 0.8 of a whole one each, with the drive at work.
                 const double perFrame = autoSeconds / autoFrames, frameTime = 1.0 / machine->timing().framesPerSecond();
-                autoFactor = 4 * perFrame < 0.85 * frameTime ? 4 : 2;
+                autoFactor = 3.4 * perFrame < 0.85 * frameTime ? 4 : 2;
                 log(RETRO_LOG_INFO, "fast loading auto: %ux (a frame of the machine takes %.2f ms)", autoFactor, perFrame * 1000.0);
             }
         }
         const int factor = fastFactor();
-        for (int extra = 1; extra < factor && loadingNow(); ++extra) {
-            std::vector<float> drop(machine->audioAvailable());
-            machine->readAudio(drop.data(), drop.size());
+        auto runAgain = [&](int extra) {
+            if (skip) return mediumMoving() && std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() < kSkipSeconds;
+            return extra < factor && loadingNow();
+        };
+        for (int extra = 1; runAgain(extra); ++extra) {
+            machine->setQuiet(true);   // this frame shown is silent: none of its sound is used
+            machine->setDrawn(!skip);  // skipping shows the first of the frames it runs
             machine->runFrame();
             fast = true;
         }
+        machine->setQuiet(false);
+        machine->setDrawn(true);
     }
 
     const auto& t = machine->timing();
@@ -1444,8 +1499,24 @@ RETRO_API size_t retro_get_memory_size(unsigned id) {
 
 // ---- extensions for frontends that know this core (Emutastic) -------------------------
 //
-// Not part of the libretro API: a frontend finds them with dlsym/GetProcAddress. Safe to call
-// from any thread, with or without content loaded: they use their own private machine.
+// Not part of the libretro API: a frontend finds them with dlsym/GetProcAddress.
+
+// Skips the load that is running (or starts within two seconds): see skipThisFrame. Called while it
+// skips, it goes back to normal speed. Returns 1 when it now skips, else 0. Call it on the thread
+// that calls retro_run.
+extern "C" RETRO_API int kernal64_skip_loading(void) {
+    if (!machine || !machine->hasSystemRoms()) return 0;
+    skipLoading = !skipLoading;
+    skipSawLoading = false;
+    skipInputWas = true;
+    skipIdleFrames = 0;
+    if (!skipLoading) notify("Back to normal speed", kSkipMessageFrames);
+    else if (mediumMoving()) notify("Skipping the loading. Press any key or button to stop", kSkipMessageFrames);
+    return skipLoading ? 1 : 0;
+}
+
+// The two for hard drives are safe to call from any thread, with or without content loaded: they use
+// their own private machine.
 
 // What making a hard drive needs from SYSTEM_DIR (or SYSTEM_DIR/kernal64): bit 0 the CMD HD's
 // boot ROM, bit 1 the utilities disk (a D64 or D81 image of the floppy the drive came with), bit 2 the C64's system

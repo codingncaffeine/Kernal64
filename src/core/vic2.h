@@ -72,6 +72,10 @@ public:
     // Pixel buffer: kMaxRasterWidth x kMaxRasterHeight palette indices, row = raster line,
     // column = pixel counted from the start of cycle 1.
     const uint8_t* pixels() const { return pixels_.data(); }
+    // Off: the pixel buffer keeps its picture, and the pixels of cycles without sprites are not formed
+    // (with sprites they are: a collision needs them). For frames nobody sees; switched between frames,
+    // when the beam is in the vertical border and what the data path holds is gone before it matters.
+    void setDrawn(bool drawn) { drawn_ = drawn; }
 
     // The X coordinate (sprite coordinate system) of a pixel counted from cycle 1.
     int xAt(int pixel) const;
@@ -157,6 +161,7 @@ private:
     int8_t ptrSprite_[66] = {}, dataSprite_[66] = {};
     uint8_t baMask_[66] = {};
     std::vector<uint8_t> pixels_;
+    bool drawn_ = true;
 };
 
 // The 16 colors as XRGB8888, computed from the luma/chroma model of the chip.

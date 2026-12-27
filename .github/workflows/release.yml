@@ -37,7 +37,7 @@ jobs:
             cmake --build build-$arch -j 3
             strip -x build-$arch/kernal64_libretro.dylib
             lipo -info build-$arch/kernal64_libretro.dylib
-            nm -gU build-$arch/kernal64_libretro.dylib | grep -E ' _(retro_run|kernal64_make_hard_drive)$'
+            nm -gU build-$arch/kernal64_libretro.dylib | grep -E ' _(retro_run|kernal64_make_hard_drive|kernal64_skip_loading)$'
           done
       - name: Load and run the arm64 core (no system ROMs here; it must still load and run frames)
         run: build-arm64/k64host build-arm64/kernal64_libretro.dylib --frames 120

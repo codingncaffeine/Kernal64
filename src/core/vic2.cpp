@@ -359,7 +359,18 @@ void Vic2::render() {
     uint8_t px[8];
     const uint8_t mode11 = r11 & 0x60, mcm = r16 & 0x10;
     const bool newChip = t_->newChip;
-    {
+    if (!drawn_ && !(s_.sPending | s_.sActive | s_.spriteDisplay)) {
+        // Where the eight steps below leave the data path (all but the last pixel's value).
+        const int load = s_.xscrollPipe;
+        s_.shData = static_cast<uint8_t>(s_.gPipe << (8 - load));
+        s_.shC = s_.cPipe1;
+        s_.mcFlop = (mcm && !s_.mode16b && load != 7) ? 1 : static_cast<uint8_t>(1 ^ (load & 1));
+        s_.pixelReg = 0;
+        s_.mode11 = mode11;
+        s_.mode16 = s_.mode16b = mcm;
+        std::memset(px, 0, sizeof px);
+        std::memset(pri_, 0, sizeof pri_);
+    } else {
         uint8_t shData = s_.shData, mcFlop = s_.mcFlop, pixelReg = s_.pixelReg;
         uint8_t m11 = s_.mode11, m16 = s_.mode16, m16b = s_.mode16b;
         uint16_t shC = s_.shC;
@@ -479,6 +490,7 @@ void Vic2::render() {
     // Position: 12 pixels before the start of this cycle (P9). The first 12 pixels of a
     // line fall before cycle 1, in horizontal blanking; they are kept at the end of this
     // line's row, where the reference's whole-raster pictures have them.
+    if (drawn_) {
     const int width = 8 * t_->cyclesPerLine;
     uint8_t* row = &pixels_[static_cast<size_t>(s_.line) * kMaxRasterWidth];
     int at = 8 * (c - 1) - 12;
@@ -500,6 +512,7 @@ void Vic2::render() {
         ring[i] = px[i];
     }
     std::memcpy(s_.ring, ring, sizeof ring);
+    }
     s_.colorLatchReg = s_.colorPendReg;
     s_.colorLatchVal = s_.colorPendVal;
     s_.colorPendReg = 0xFF;

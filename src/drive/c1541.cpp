@@ -141,6 +141,15 @@ void C1541::mechanism() {
     }
     const uint64_t bitsPerRev = track ? track->size() * 8 : 0;
     const uint8_t zone = static_cast<uint8_t>(((via2_.outB() | ~via2_.ddrB()) >> 5) & 3);
+    // The bit cell under the head, and the angle at which the next one begins (rounded up: the first
+    // tick whose angle * bitsPerRev / kTicksPerRev is the next cell).
+    const bool reading = track && readMode();
+    uint64_t cell = 0, nextCellAt = 0;
+    auto cellEnds = [&]() { nextCellAt = ((cell + 1) * kTicksPerRev + bitsPerRev - 1) / bitsPerRev; };
+    if (reading) {
+        cell = m_.angle * bitsPerRev / kTicksPerRev;
+        cellEnds();
+    }
     for (int tick = 0; tick < 16; ++tick) {
         // A flux change (a 1 on the disk) restarts both counters (R3).
         if (m_.flux) {
@@ -182,10 +191,11 @@ void C1541::mechanism() {
         // The disk moves one tick; a new bit cell under the head that holds a 1 is a flux change
         // (not while the head writes: its read amplifier is off, W3).
         const uint32_t next = m_.angle + 1 == kTicksPerRev ? 0 : m_.angle + 1;
-        if (track && readMode()) {
-            const uint64_t a = m_.angle * bitsPerRev / kTicksPerRev;
-            const uint64_t b = next ? next * bitsPerRev / kTicksPerRev : 0;
-            if (a != b && ((*track)[b >> 3] & (0x80 >> (b & 7)))) m_.flux = 1;
+        if (reading && (next == 0 || next >= nextCellAt)) {
+            const uint64_t b = next ? cell + 1 : 0;
+            if (b != cell && ((*track)[b >> 3] & (0x80 >> (b & 7)))) m_.flux = 1;
+            cell = b;
+            cellEnds();
         }
         m_.angle = next;
     }

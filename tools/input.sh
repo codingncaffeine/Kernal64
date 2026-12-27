@@ -164,6 +164,12 @@ sbs_start core 0 "fast loading: at volume 0 a load is fast" --content "$OUT/fast
     --option kernal64_fast_loading=4x --expect-screen 'DONE'
 sbs_start core 1 "fast loading: with the volume up a load runs at its own speed (control)" --content "$OUT/fastvol-15.d64" \
     --frames 900 --option kernal64_fast_loading=4x --expect-screen 'DONE'
+# Skipping a load (kernal64_skip_loading): the same program with the volume up is done within 900 frames
+# once the load is skipped; a key pressed during it brings the normal speed back, so it is not done.
+sbs_start core 0 "skip loading: a load with the volume up" --content "$OUT/fastvol-15.d64" --frames 900 \
+    --option kernal64_fast_loading=off --skip-at 300 --expect-screen 'DONE'
+sbs_start core 1 "skip loading: a key ends it (control)" --content "$OUT/fastvol-15.d64" --frames 900 \
+    --option kernal64_fast_loading=off --skip-at 300 --hold 303 305 0 key:97 1 --expect-screen 'DONE'
 sbs_start core 0 "fast loading: a disk at 4x" --content "$ROOT/gitignore/external/testprogs/vdrive/test.d64" --frames 200 \
     --option kernal64_fast_loading=4x --expect-screen 'ROM:  254'
 sbs_start core 1 "fast loading: a disk (control: off)" --content "$ROOT/gitignore/external/testprogs/vdrive/test.d64" \
